@@ -1,160 +1,160 @@
-# FAAL — AGV Görev Algoritmaları
+# FAAL — AGV Task Algorithms
 
-**Sanayide Dijital 2026 Yarışması**  
-**Takım:** FAAL | **Geliştirici:** Ahmet Selim İlhan  
+**Sanayide Dijital 2026 Competition**  
+**Team:** FAAL | **Developer:** Ahmet Selim İlhan  
 **Platform:** ROS2 Humble · Ubuntu 22.04 · STM32F407
 
-> Temel navigasyon ve odometri altyapısı için: [faal-robot-base](https://github.com/aSelim-Ilhan/faal-robot-base)
+> For the core navigation and odometry stack, see: [faal-robot-base](https://github.com/aSelim-Ilhan/faal-robot-base)
 
 ---
 
-## İçindekiler
+## Contents
 
-- [Proje Hakkında](#proje-hakkında)
-- [Sistem Mimarisi](#sistem-mimarisi)
-- [Görev 1 — Engel Aşma](#görev-1--engel-aşma)
-- [Görev 2 — Düz Sürüş ve Haritalama](#görev-2--düz-sürüş-ve-haritalama)
-- [Kurulum ve Çalıştırma](#kurulum-ve-çalıştırma)
-- [Proje Yapısı](#proje-yapısı)
-
----
-
-## Proje Hakkında
-
-Bu repo, FAAL aracının yarışma görevlerine ait otonom kontrol algoritmalarını içerir. Her görev bağımsız bir ROS2 node'u olarak yazılmıştır.
-
-**Kullanılan altyapı:**
-- **STM32F407** → Micro-ROS üzerinden tekerlek hız verisi yayınlar
-- **RPLIDAR S2 M1** → Çevresel engel algılama
-- **mps_to_odom.py** → Ham tekerlek hızından odometri hesaplama
-- **ROS2 Navigation2 / SLAM Toolbox** → Navigasyon ve haritalama
+- [About the Project](#about-the-project)
+- [System Architecture](#system-architecture)
+- [Task 1 — Obstacle Avoidance](#task-1--obstacle-avoidance)
+- [Task 2 — Straight Driving and Mapping](#task-2--straight-driving-and-mapping)
+- [Installation and Running](#installation-and-running)
+- [Project Structure](#project-structure)
 
 ---
 
-## Sistem Mimarisi
+## About the Project
+
+This repository contains the autonomous control algorithms for the FAAL vehicle's competition tasks. Each task is written as an independent ROS2 node.
+
+**Underlying stack:**
+- **STM32F407** → publishes wheel speed data over Micro-ROS
+- **RPLIDAR S2 M1** → obstacle detection in the surroundings
+- **mps_to_odom.py** → computes odometry from raw wheel speeds
+- **ROS2 Navigation2 / SLAM Toolbox** → navigation and mapping
+
+---
+
+## System Architecture
 
 ```
 STM32F407 (Micro-ROS)
-  └─► /faal/mps_info  (sağ/sol tekerlek m/s)
+  └─► /faal/mps_info  (right/left wheel m/s)
            │
            ▼
      mps_to_odom.py
            │
-           └─► /wheel_odom  (konum + yaw açısı)
+           └─► /wheel_odom  (position + yaw angle)
 
 RPLIDAR S2 M1
-  └─► /scan  (360° mesafe verisi)
+  └─► /scan  (360° range data)
 
            │                    │
            ▼                    ▼
-    ┌─────────────────────────────────┐
-    │        Görev Node'u             │
-    │  (Gorev-1.py / Gorev-2.py)      │
-    │                                 │
-    │  /scan       → engel var mı?    │
-    │  /wheel_odom → kaç derece döndüm? │
-    └──────────────┬──────────────────┘
+    ┌──────────────────────────────────────────┐
+    │                Task Node                 │
+    │        (Gorev-1.py / Gorev-2.py)         │
+    │                                          │
+    │  /scan       → is there an obstacle?     │
+    │  /wheel_odom → how far have I turned?    │
+    └──────────────┬───────────────────────────┘
                    │
-                   └─► /faal/cmd_vel  (hız komutu → STM32)
+                   └─► /faal/cmd_vel  (velocity command → STM32)
 ```
 
 ---
 
-## Görev 1 — Engel Aşma
+## Task 1 — Obstacle Avoidance
 
 ### Demo
 
-![GÖREV-1 Demo](videos/gorev1.gif)
+![Task 1 Demo](videos/gorev1.gif)
 
-[YouTube'da izle](https://youtu.be/zSRH-MrxQ3o)
+[Watch on YouTube](https://youtu.be/zSRH-MrxQ3o)
 
-### Çalışma Mantığı
+### How It Works
 
-Araç düz ilerler; önünde engel algıladığında tekerlek odometrisini referans alarak tam **90 derece** döner ve engeli aşar.
+The vehicle drives straight; when it detects an obstacle ahead, it turns exactly **90 degrees** using wheel odometry as the reference and gets around the obstacle.
 
 ```
-┌─────────────────────────────────────────────────────┐
-│                   DURUM MAKİNESİ                    │
-│                                                     │
-│   FORWARD ──(engel < eşik)──► STOP                 │
-│      ▲                           │                  │
-│      │                           ▼                  │
-│   FORWARD ◄──(90° tamamlandı)── TURNING            │
-│                                                     │
-│   Hız: 0.2 m/s ileri                               │
-│   Dönüş: tekerlekler arası fark ile yaw takibi      │
-│   Engel eşiği: 0.5 m (LIDAR ön 20° dilim)          │
-└─────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────┐
+│                    STATE MACHINE                     │
+│                                                      │
+│   FORWARD ──(obstacle < threshold)──► STOP           │
+│      ▲                                 │             │
+│      │                                 ▼             │
+│   FORWARD ◄──(90° completed)──── TURNING             │
+│                                                      │
+│   Speed: 0.2 m/s forward                             │
+│   Turning: yaw tracking from the wheel difference    │
+│   Obstacle threshold: 0.5 m (front 20° LIDAR slice)  │
+└──────────────────────────────────────────────────────┘
 ```
 
-**Algoritma Diyagramı:**
+**Algorithm Diagram:**
 
 <img width="2904" height="4665" alt="Robot Obstacle Avoidance-2025-12-14-183225" src="https://github.com/user-attachments/assets/c4106c57-22d7-4b6a-8c5e-2aee2c075f01" />
 
-### Teknik Detaylar
+### Technical Details
 
-| Parametre | Değer |
+| Parameter | Value |
 |-----------|-------|
-| İleri hız | 0.2 m/s |
-| Dönüş hedefi | 90° |
-| Engel eşiği | 0.5 m |
-| Kontrol frekansı | 10 Hz |
-| Yaw kaynağı | `/wheel_odom` (tekerlek odometrisi) |
-| LIDAR dilimi | Ön ±10° (merkez 20 ölçüm) |
+| Forward speed | 0.2 m/s |
+| Turn target | 90° |
+| Obstacle threshold | 0.5 m |
+| Control rate | 10 Hz |
+| Yaw source | `/wheel_odom` (wheel odometry) |
+| LIDAR slice | Front ±10° (center 20 readings) |
 
 ---
 
-## Görev 2 — Düz Sürüş ve Haritalama
+## Task 2 — Straight Driving and Mapping
 
 ### Demo
 
-![GÖREV-2 Demo](videos/gorev2.gif)
+![Task 2 Demo](videos/gorev2.gif)
 
-[YouTube'da izle](https://youtu.be/oVreA34wx6E)
+[Watch on YouTube](https://youtu.be/oVreA34wx6E)
 
-### Çalışma Mantığı
+### How It Works
 
-Araç 20 saniye boyunca sabit hızda düz ilerler. Sürüş tamamlandığında SLAM Toolbox servisi çağrılarak anlık harita diske kaydedilir.
+The vehicle drives straight at a constant speed for 20 seconds. When the drive is finished, it calls the SLAM Toolbox service to save the current map to disk.
 
 ```
-Başlat
+Start
   │
-  ├─► 20 saniye / 0.2 m/s düz sürüş
+  ├─► Drive straight for 20 seconds at 0.2 m/s
   │
-  ├─► SLAM Toolbox → /slam_toolbox/serialize_map servisini çağır
+  ├─► SLAM Toolbox → call the /slam_toolbox/serialize_map service
   │
-  └─► Harita ~/haritalar/ dizinine kaydedildi, dur
+  └─► Map saved to the ~/haritalar/ directory, stop
 ```
 
-**Algoritma Diyagramı:**
+**Algorithm Diagram:**
 
 <img width="2438" height="1760" alt="mermaid-diagram-2025-12-15-173746" src="https://github.com/user-attachments/assets/fd58723d-3692-48df-b648-249b14cc2337" />
 
-### Teknik Detaylar
+### Technical Details
 
-| Parametre | Değer |
+| Parameter | Value |
 |-----------|-------|
-| İleri hız | 0.2 m/s |
-| Sürüş süresi | 20 saniye |
-| Harita formatı | SLAM Toolbox serialize |
-| Kayıt dizini | `~/haritalar/` |
-| Kontrol frekansı | 10 Hz |
+| Forward speed | 0.2 m/s |
+| Drive duration | 20 seconds |
+| Map format | SLAM Toolbox serialize |
+| Save directory | `~/haritalar/` |
+| Control rate | 10 Hz |
 
-### Kaydedilen Haritalar
+### Saved Maps
 
-`haritalar/` klasöründe yarışma sırasında çıkarılan örnek haritalar bulunur:
+The `haritalar/` ("maps") folder contains sample maps produced during the competition:
 
-| Dosya | İçerik |
+| File | Contents |
 |-------|--------|
-| `my_map.pgm / .yaml` | Ham gri tonlu harita |
-| `ros2_map_colored.png` | Renklendirilmiş görselleştirme |
-| `ros2_map_visualization.png` | RViz görünümü |
+| `my_map.pgm / .yaml` | Raw grayscale map |
+| `ros2_map_colored.png` | Colorized visualization |
+| `ros2_map_visualization.png` | RViz view |
 
 ---
 
-## Kurulum ve Çalıştırma
+## Installation and Running
 
-### Bağımlılıklar
+### Dependencies
 
 ```bash
 sudo apt install \
@@ -173,10 +173,10 @@ colcon build
 source install/setup.bash
 ```
 
-### Çalıştırma Sırası
+### Run Order
 
 ```bash
-# 1. Micro-ROS Agent (STM32 bağlantısı)
+# 1. Micro-ROS Agent (STM32 connection)
 ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyACM1
 
 # 2. RPLIDAR
@@ -185,27 +185,27 @@ ros2 run rplidar_ros rplidar_node --ros-args \
   -p serial_baudrate:=1000000 \
   -p frame_id:=laser_link
 
-# 3. Tekerlek odometrisi
+# 3. Wheel odometry
 ros2 run obstacle_avoider mps_to_odom
 
-# 4a. Görev 1 — Engel aşma
+# 4a. Task 1 — Obstacle avoidance
 ros2 run obstacle_avoider gorev1
 
-# 4b. Görev 2 — Düz sürüş + haritalama (SLAM açıkken çalıştır)
+# 4b. Task 2 — Straight driving + mapping (run with SLAM running)
 ros2 run obstacle_avoider gorev2
 ```
 
 ---
 
-## Proje Yapısı
+## Project Structure
 
 ```
 AGV-GOREVLER/
 ├── obstacle_avoider/
-│   ├── Gorev-1.py        # Engel aşma algoritması (wheel odom + LIDAR)
-│   ├── Gorev-2.py        # Düz sürüş + SLAM harita kayıt
-│   └── mps_to_odom.py    # STM32 tekerlek hızı → /wheel_odom dönüştürücü
-├── haritalar/
+│   ├── Gorev-1.py        # Obstacle avoidance algorithm (wheel odom + LIDAR)
+│   ├── Gorev-2.py        # Straight driving + SLAM map saving
+│   └── mps_to_odom.py    # STM32 wheel speed → /wheel_odom converter
+├── haritalar/            # Maps
 │   ├── my_map.pgm / .yaml
 │   ├── ros2_map_colored.png
 │   └── ros2_map_visualization.png
@@ -219,13 +219,13 @@ AGV-GOREVLER/
 
 ---
 
-## Bağlantılar
+## Links
 
-- **faal-robot-base** (navigasyon altyapısı): [github.com/aSelim-Ilhan/faal-robot-base](https://github.com/aSelim-Ilhan/faal-robot-base)
+- **faal-robot-base** (navigation stack): [github.com/aSelim-Ilhan/faal-robot-base](https://github.com/aSelim-Ilhan/faal-robot-base)
 - ROS2 Humble: https://docs.ros.org/en/humble/
 - SLAM Toolbox: https://github.com/SteveMacenski/slam_toolbox
 - Micro-ROS: https://micro.ros.org/
 
 ---
 
-**Geliştirici:** Ahmet Selim İlhan — **Takım:** FAAL — **Yarışma:** Sanayide Dijital 2026
+**Developer:** Ahmet Selim İlhan — **Team:** FAAL — **Competition:** Sanayide Dijital 2026
