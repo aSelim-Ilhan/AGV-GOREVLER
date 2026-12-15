@@ -1,3 +1,5 @@
+**English** | [Türkçe](README.tr.md)
+
 # FAAL — AGV Task Algorithms
 
 **Sanayide Dijital 2026 Competition**  
