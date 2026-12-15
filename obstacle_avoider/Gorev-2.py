@@ -8,38 +8,38 @@ class StraightDriver(Node):
     def __init__(self):
         super().__init__('straight_driver_node')
         
-        # Hız komutu yayınlayıcı
+        # Velocity command publisher
         self.cmd_pub = self.create_publisher(Twist, '/akiba_1/cmd_vel', 10)
         
-        # Parametreler
+        # Parameters
         self.linear_speed = 0.2  # m/s
-        self.drive_duration = 20.0  # 20 saniye
+        self.drive_duration = 20.0  # 20 seconds
         
-        # Durum değişkenleri
+        # State variables
         self.start_time = None
         self.map_saved = False
         self.driving_complete = False
         
-        # Harita kayıt dizini
+        # Map save directory
         self.map_dir = os.path.expanduser("~/haritalar")
         if not os.path.exists(self.map_dir):
             os.makedirs(self.map_dir)
-            self.get_logger().info(f"Harita dizini oluşturuldu: {self.map_dir}")
+            self.get_logger().info(f"Map directory created: {self.map_dir}")
         
         # Timer: 10Hz
         self.timer = self.create_timer(0.1, self.control_loop)
         
-        self.get_logger().info(f"Düz Sürüş Başlatıldı! {self.drive_duration} saniye boyunca {self.linear_speed} m/s hızla gidilecek.")
+        self.get_logger().info(f"Straight drive started! Driving at {self.linear_speed} m/s for {self.drive_duration} seconds.")
     
     def save_map(self):
-        """SLAM Toolbox ile haritayı kaydeder"""
+        """Saves the map with SLAM Toolbox"""
         try:
-            # Tam dosya yolu
+            # Full file path
             map_path = os.path.join(self.map_dir, "straight_drive_map")
             
-            self.get_logger().info(f"Harita kaydediliyor: {map_path}")
+            self.get_logger().info(f"Saving map: {map_path}")
             
-            # slam_toolbox'ın serialize_map servisi
+            # slam_toolbox's serialize_map service
             result = subprocess.run(
                 [
                     'ros2', 'service', 'call',
@@ -52,90 +52,90 @@ class StraightDriver(Node):
                 timeout=10
             )
             
-            # Servis yanıtını logla
+            # Log the service response
             if result.stdout:
-                self.get_logger().info(f"Servis yanıtı: {result.stdout.strip()}")
+                self.get_logger().info(f"Service response: {result.stdout.strip()}")
             
             if result.returncode == 0:
-                self.get_logger().info(f"✓ Harita başarıyla kaydedildi!")
-                self.get_logger().info(f"   📁 Konum: {self.map_dir}")
-                self.get_logger().info(f"   📄 Dosya: straight_drive_map.posegraph")
-                self.get_logger().info(f"   📄 Dosya: straight_drive_map.data")
+                self.get_logger().info(f"✓ Map saved successfully!")
+                self.get_logger().info(f"   📁 Location: {self.map_dir}")
+                self.get_logger().info(f"   📄 File: straight_drive_map.posegraph")
+                self.get_logger().info(f"   📄 File: straight_drive_map.data")
                 self.map_saved = True
                 
-                # Dosyaların var olup olmadığını kontrol et
+                # Check whether the files exist
                 posegraph_exists = os.path.exists(f"{map_path}.posegraph")
                 data_exists = os.path.exists(f"{map_path}.data")
                 
                 if posegraph_exists:
                     size = os.path.getsize(f"{map_path}.posegraph")
-                    self.get_logger().info(f"   ✓ .posegraph dosyası oluşturuldu ({size} bytes)")
+                    self.get_logger().info(f"   ✓ .posegraph file created ({size} bytes)")
                 else:
-                    self.get_logger().warn("   ⚠ .posegraph dosyası bulunamadı")
+                    self.get_logger().warn("   ⚠ .posegraph file not found")
                     
                 if data_exists:
                     size = os.path.getsize(f"{map_path}.data")
-                    self.get_logger().info(f"   ✓ .data dosyası oluşturuldu ({size} bytes)")
+                    self.get_logger().info(f"   ✓ .data file created ({size} bytes)")
                 else:
-                    self.get_logger().warn("   ⚠ .data dosyası bulunamadı")
+                    self.get_logger().warn("   ⚠ .data file not found")
             else:
-                self.get_logger().error(f"❌ Harita kaydedilemedi!")
-                self.get_logger().error(f"Hata kodu: {result.returncode}")
+                self.get_logger().error(f"❌ Could not save the map!")
+                self.get_logger().error(f"Error code: {result.returncode}")
                 if result.stderr:
-                    self.get_logger().error(f"Hata mesajı: {result.stderr.strip()}")
+                    self.get_logger().error(f"Error message: {result.stderr.strip()}")
                 
         except subprocess.TimeoutExpired:
-            self.get_logger().error("❌ Harita kaydetme zaman aşımına uğradı!")
+            self.get_logger().error("❌ Map saving timed out!")
         except Exception as e:
-            self.get_logger().error(f"❌ Harita kaydetme hatası: {str(e)}")
+            self.get_logger().error(f"❌ Map saving error: {str(e)}")
     
     def control_loop(self):
         cmd = Twist()
         
-        # İlk çağrıda başlangıç zamanını kaydet
+        # Record the start time on the first call
         if self.start_time is None:
             self.start_time = self.get_clock().now()
-            self.get_logger().info("🚀 Düz sürüş başladı!")
+            self.get_logger().info("🚀 Straight drive started!")
         
-        # Geçen süreyi hesapla
+        # Compute the elapsed time
         current_time = self.get_clock().now()
         elapsed_time = (current_time - self.start_time).nanoseconds / 1e9
         
-        # 20 saniye boyunca düz git
+        # Drive straight for 20 seconds
         if elapsed_time < self.drive_duration:
             cmd.linear.x = self.linear_speed
             cmd.angular.z = 0.0
             
-            # Her saniye bilgi ver
+            # Report once per second
             if int(elapsed_time) != int(elapsed_time - 0.1):
                 remaining = self.drive_duration - elapsed_time
-                self.get_logger().info(f"🏃 Sürüyor... Kalan süre: {remaining:.1f} saniye")
+                self.get_logger().info(f"🏃 Driving... Time left: {remaining:.1f} seconds")
         
-        # 20 saniye doldu
+        # 20 seconds are up
         elif not self.driving_complete:
-            self.get_logger().info(f"✓ {self.drive_duration} saniye tamamlandı! Robot duruyor...")
+            self.get_logger().info(f"✓ {self.drive_duration} seconds completed! Robot stopping...")
             cmd.linear.x = 0.0
             cmd.angular.z = 0.0
             self.cmd_pub.publish(cmd)
             self.driving_complete = True
             
-        # Harita kaydet
+        # Save the map
         elif self.driving_complete and not self.map_saved:
             cmd.linear.x = 0.0
             cmd.angular.z = 0.0
             self.save_map()
         
-        # Her şey tamamlandı
+        # Everything is done
         elif self.map_saved:
             cmd.linear.x = 0.0
             cmd.angular.z = 0.0
-            self.get_logger().info("✅ Görev tamamlandı!")
-            self.get_logger().info(f"📂 Harita konumu: {self.map_dir}")
+            self.get_logger().info("✅ Task completed!")
+            self.get_logger().info(f"📂 Map location: {self.map_dir}")
             self.cmd_pub.publish(cmd)
             self.timer.cancel()
             return
         
-        # Komutu yayınla
+        # Publish the command
         self.cmd_pub.publish(cmd)
 
 def main(args=None):
@@ -144,9 +144,9 @@ def main(args=None):
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
-        node.get_logger().info("⚠ Kullanıcı tarafından durduruldu...")
+        node.get_logger().info("⚠ Stopped by the user...")
     finally:
-        # Robotu güvenli şekilde durdur
+        # Stop the robot safely
         stop_cmd = Twist()
         node.cmd_pub.publish(stop_cmd)
         node.destroy_node()

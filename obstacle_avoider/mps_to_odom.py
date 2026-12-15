@@ -13,10 +13,10 @@ class MPSToOdomConverter(Node):
     def __init__(self):
         super().__init__('mps_to_odom_converter')
         
-        # --- KALIBRASYON HESABI ---
-        # Eski deger: 0.2907
-        # Hata orani: 130 derece / 90 derece = 1.444
-        # Yeni deger: 0.2907 * 1.444 = 0.420 (Yaklasik)
+        # --- CALIBRATION ---
+        # Old value: 0.2907
+        # Error ratio: 130 degrees / 90 degrees = 1.444
+        # New value: 0.2907 * 1.444 = 0.420 (approx.)
         self.declare_parameter('wheel_base', 0.420) 
         self.declare_parameter('publish_tf', False)
         
@@ -40,12 +40,12 @@ class MPSToOdomConverter(Node):
             depth=10
         )
         
-        # Subscriber - QoS profili ile
+        # Subscriber - with the QoS profile
         self.mps_sub = self.create_subscription(
             Vector3,
             '/akiba_1/mps_info',
             self.mps_callback,
-            qos_profile  # QoS profili eklendi
+            qos_profile  # QoS profile added
         )
         
         # Publisher
@@ -56,20 +56,20 @@ class MPSToOdomConverter(Node):
         )
         
         self.get_logger().info('=' * 60)
-        self.get_logger().info('🔄 MPS to Odom Converter BAŞLATILDI!')
-        self.get_logger().info(f'   Wheel base: {self.wheel_base} m (Kalibre Edildi)')
+        self.get_logger().info('🔄 MPS to Odom Converter STARTED!')
+        self.get_logger().info(f'   Wheel base: {self.wheel_base} m (calibrated)')
         self.get_logger().info(f'   Publish TF: {self.publish_tf}')
         self.get_logger().info(f'   QoS: BEST_EFFORT')
         self.get_logger().info('=' * 60)
     
     def mps_callback(self, msg):
-        """MPS verisini odometriye çevir"""
+        """Convert MPS data to odometry"""
         current_time = self.get_clock().now()
         
-        # İlk mesaj
+        # First message
         if self.last_time is None:
             self.last_time = current_time
-            self.get_logger().info('✅ İlk MPS mesajı alındı!')
+            self.get_logger().info('✅ First MPS message received!')
             return
         
         # Delta time
@@ -77,29 +77,29 @@ class MPSToOdomConverter(Node):
         if dt <= 0.0:
             return
         
-        # Tekerlek hızları
+        # Wheel speeds
         right_vel = msg.x
         left_vel = msg.y
         
-        # Robot hızları (diferansiyel kinematik)
-        # Açısal hız hesabı buradaki wheel_base'e bağlıdır.
-        # wheel_base büyüdükçe, hesaplanan açısal hız (ve dolayısıyla dönüş açısı) küçülür.
+        # Robot velocities (differential-drive kinematics)
+        # The angular velocity calculation depends on wheel_base here.
+        # As wheel_base grows, the computed angular velocity (and so the turn angle) gets smaller.
         linear_vel = (right_vel + left_vel) / 2.0
         angular_vel = (right_vel - left_vel) / self.wheel_base
         
-        # Dead reckoning - Odometry güncelle
+        # Dead reckoning - update odometry
         delta_theta = angular_vel * dt
         delta_s = linear_vel * dt
         
-        # Yeni pozisyon
+        # New position
         self.x += delta_s * math.cos(self.theta + delta_theta / 2.0)
         self.y += delta_s * math.sin(self.theta + delta_theta / 2.0)
         self.theta += delta_theta
         
-        # Theta'yı [-pi, pi] aralığında tut
+        # Keep theta in the [-pi, pi] range
         self.theta = math.atan2(math.sin(self.theta), math.cos(self.theta))
         
-        # Odometry mesajı
+        # Odometry message
         odom_msg = Odometry()
         odom_msg.header.stamp = current_time.to_msg()
         odom_msg.header.frame_id = 'odom'
@@ -142,10 +142,10 @@ class MPSToOdomConverter(Node):
         odom_msg.twist.covariance[28] = 1e6   # pitch_vel
         odom_msg.twist.covariance[35] = 0.05  # yaw_vel
         
-        # Yayınla
+        # Publish
         self.odom_pub.publish(odom_msg)
         
-        # TF yayınla (opsiyonel)
+        # Publish TF (optional)
         if self.publish_tf:
             t = TransformStamped()
             t.header.stamp = current_time.to_msg()
@@ -160,7 +160,7 @@ class MPSToOdomConverter(Node):
             t.transform.rotation.w = qw
             self.tf_broadcaster.sendTransform(t)
         
-        # Güncelle
+        # Update
         self.last_time = current_time
 
 
@@ -171,7 +171,7 @@ def main(args=None):
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
-        node.get_logger().info('\n🛑 Converter durduruldu.')
+        node.get_logger().info('\n🛑 Converter stopped.')
     finally:
         node.destroy_node()
         rclpy.shutdown()
